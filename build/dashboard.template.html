@@ -108,6 +108,17 @@ section{display:grid;gap:14px;scroll-margin-top:110px}
 .panel .hint{color:var(--ink-3);font-size:12px;margin:8px 0 0}
 .grid2{display:grid;grid-template-columns:1.4fr 1fr;gap:14px}
 .grid2.eq{grid-template-columns:1fr 1fr}
+.events{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.events h4{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--ink-2)}
+.ev{display:grid;grid-template-columns:84px 1fr;gap:8px;padding:6px 0;font-size:13px;line-height:1.45;border-bottom:1px dashed var(--line)}
+.ev:last-child{border-bottom:0}
+.ev > b{font-weight:600;color:var(--ink)}
+.ev ul{margin:0;padding:0;list-style:none;display:grid;gap:3px}
+.ev li{color:var(--ink-2)}
+.ev .chip{display:inline-block;font-size:11px;line-height:1;padding:3px 7px;border-radius:999px;margin-inline-end:6px;vertical-align:1px}
+.chip.c0{background:var(--accent-soft);color:var(--accent-ink)} .chip.c1{background:var(--mute-bg);color:var(--ink-2)}
+.ev.out{opacity:.4}
+.evdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent-ink);margin-top:3px;cursor:default}
 .mini + .mini{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .mini .mh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:13px;color:var(--ink-2)}
 .mini .mh b{font-size:16px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
@@ -247,7 +258,7 @@ footer{color:var(--ink-3);font-size:12px;line-height:1.7;border-top:1px solid va
     <div id="alerts"></div>
     <section id="overview" aria-label="תמונת מצב">
       <div class="grid2 eq">
-        <div class="panel"><h3>מכירות לפי חודש ומקור</h3><div class="chart" id="saleChart"></div></div>
+        <div class="panel"><h3>מכירות לפי חודש ומקור</h3><div class="chart" id="saleChart"></div><div class="events" id="saleEvents"></div></div>
         <div class="panel"><h3>ROAS, עלות ליד ועלות לקוח</h3><div id="unitCharts"></div><p class="hint" id="unitHint"></p></div>
       </div>
     </section>
@@ -421,6 +432,13 @@ const inMonthView = m => period === 'all' || pMonths().includes(m);
 const dayCount = (x, y) => (Date.parse(y) - Date.parse(x)) / 864e5 + 1;
 const monthShare = m => { const [a, b] = pBounds(), s = m + '-01', e = monthEnd(m), f = a > s ? a : s, t = b < e ? b : e; return f > t ? 0 : dayCount(f, t) / dayCount(s, e); };
 const ledgerAt = (k, m) => ((DATA.ledger[k] || {})[m] || 0) * monthShare(m);
+// הוצאות: מטא מנתוני מטא היומיים ב-Airtable (מדויק לפי יום, גם בטווח תאריכים), כל השאר מספר ההוצאות
+const FB_COST = 'עלות קמפיין פייסבוק';
+const metaILS = inD => ads.filter(a => a.day && inD(a.day)).reduce((s,a)=>s+a.spend,0) * USD;
+const fromAds = k => k === FB_COST && DATA.meta.byDay;
+const costAt = (k, m) => fromAds(k) ? metaILS(d => d.slice(0,7) === m && inP(d)) : ledgerAt(k, m);
+const costMonth = (k, m) => fromAds(k) ? metaILS(d => d.slice(0,7) === m) : ((DATA.ledger[k] || {})[m] || 0);
+const costSum = k => pMonths().reduce((s, m) => s + costAt(k, m), 0);
 const dmyShort = iso => +iso.slice(8,10) + '.' + +iso.slice(5,7) + '.' + iso.slice(2,4);
 
 /* ---------- הוצאות מטא ---------- */
@@ -600,7 +618,8 @@ function render(){
   const revenue = B.reduce((s,p)=>s+p.amt,0), kits = B.reduce((s,p)=>s+p.kit,0);
   const costRows = Object.keys(DATA.ledger).filter(k => k !== 'מכירות' && k !== 'סהכ עלויות');
   const noLedger = costRows.length === 0;   // הבנייה הסתירה את ספר ההוצאות כי המבנה שלו לא עבר בדיקה
-  const costTotal = noLedger ? null : costRows.reduce((s,k)=>s+ledgerSum(k),0);
+  if (!noLedger && DATA.meta.byDay && !costRows.includes(FB_COST)) costRows.unshift(FB_COST);
+  const costTotal = noLedger ? null : costRows.reduce((s,k)=>s+costSum(k),0);
   const profit = noLedger ? null : revenue - costTotal;
 
   // שורת עדכון
@@ -629,7 +648,18 @@ function render(){
   const SK = ['meta','organic','partner','unknown'];
   const sM = months.map(m => { const bb = purchases.filter(p => p.d.slice(0,7) === m), o = { m, rev: bb.reduce((s,p)=>s+p.amt,0) };
     SK.forEach(k => o[k] = bb.filter(p => (G[p.g] ? G[p.g].ch : 'unknown') === k).length); return o; });
-  stackChart($('saleChart'), sM, SK.filter(k => k !== 'unknown' || sM.some(d => d.unknown)), d => '<br>הכנסות: '+ils(d.rev), d => fmt(d.rev/1000, 1)+'K', 'מתחת לחודש: הכנסות באלפי ₪');
+  // אירועים משמעותיים מהטאב דוח חודשי (השורות שמעל שורת החודשים), לפי חודש
+  const EV = DATA.events || {}, evCats = Object.keys(EV);
+  const evOf = m => evCats.filter(c => EV[c][m]).map((c, i) => ({ c, ci: evCats.indexOf(c), t: EV[c][m] }));
+  const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  stackChart($('saleChart'), sM, SK.filter(k => k !== 'unknown' || sM.some(d => d.unknown)),
+    d => '<br>הכנסות: '+ils(d.rev) + evOf(d.m).map(e => '<br>• '+esc(e.t)).join(''),
+    d => fmt(d.rev/1000, 1)+'K' + (evOf(d.m).length ? '<br><i class="evdot" data-tip="'+esc('<b>'+monthLabel(d.m)+'</b><br>'+evOf(d.m).map(e => esc(e.c)+': '+esc(e.t)).join('<br>'))+'"></i>' : ''),
+    'מתחת לחודש: הכנסות באלפי ₪' + (evCats.length ? '. נקודה: היו אירועים בחודש' : ''));
+  const evMonths = months.filter(m => evOf(m).length).reverse();
+  $('saleEvents').innerHTML = evMonths.length ? '<h4>אירועים משמעותיים</h4>' + evMonths.map(m => '<div class="ev'+(inMonthView(m)?'':' out')+'"><b>'+monthLabel(m)+'</b><ul>'
+    + evOf(m).map(e => '<li><span class="chip c'+(e.ci % 2)+'">'+esc(e.c)+'</span>'+esc(e.t)+'</li>').join('') + '</ul></div>').join('')
+    + '<p class="hint">מתוך הטאב "דוח חודשי", שתי השורות הראשונות. כדי להוסיף אירוע: לכתוב אותו בעמודה של החודש.</p>' : '';
   drawUnits();
 
   /* 1. לידים */
@@ -750,26 +780,28 @@ function render(){
   /* 6. הוצאות */
   const CAT = [['פרסום מטא', ['עלות קמפיין פייסבוק']], ['פרסום גוגל', ['עלות קמפיין גוגל']], ['ערכות חומרים ומשלוחים', ['ערכת חומרים+משלוחים']], ['אנשי מקצוע', ['ליווי מקצועי','איש אוטומציות']]];
   const used = new Set(CAT.flatMap(c=>c[1])); CAT.push(['מערכות וכלים', costRows.filter(k => !used.has(k))]);
-  const catVal = CAT.map(([n, ks]) => [n, ks.reduce((s,k)=>s+ledgerSum(k),0), ks]);
+  const catVal = CAT.map(([n, ks]) => [n, ks.reduce((s,k)=>s+costSum(k),0), ks]);
   const media = catVal[0][1] + catVal[1][1];
   $('costKpis').innerHTML = kpi('סה"כ הוצאות', ils(costTotal), pLabel) + kpi('פרסום', ils(media), pct(media, costTotal)+' מההוצאות') + kpi('עלות רכישת לקוחה כוללת', ils(B.length&&!noLedger?costTotal/B.length:null), 'כל ההוצאות חלקי מספר הרוכשות') + kpi('עלות פרסום לרוכשת', ils(B.length&&!noLedger?media/B.length:null), 'מטא + גוגל חלקי כל הרוכשות');
   $('costTable').innerHTML = '<thead><tr><th>קטגוריה</th>'+pMonths().map(m=>'<th class="n">'+monthLabel(m)+(monthShare(m)<1?' <span class="dim">(יחסי)</span>':'')+'</th>').join('')+(pMonths().length>1?'<th class="n">סה"כ</th>':'')+'</tr></thead><tbody>'
-    + catVal.map(([n, v, ks]) => '<tr><td>'+n+'</td>'+pMonths().map(m => '<td class="n">'+ils(ks.reduce((s,k)=>s+ledgerAt(k,m),0))+'</td>').join('')+(pMonths().length>1?'<td class="n">'+ils(v)+'</td>':'')+'</tr>'
-      + (n==='מערכות וכלים' || n==='אנשי מקצוע' ? ks.filter(k=>ledgerSum(k)).map(k => '<tr class="sub"><td>'+k+'</td>'+pMonths().map(m=>'<td class="n">'+ils(ledgerAt(k,m))+'</td>').join('')+(pMonths().length>1?'<td class="n">'+ils(ledgerSum(k))+'</td>':'')+'</tr>').join('') : '')).join('')
-    + '<tr class="tot"><td>סה"כ</td>'+pMonths().map(m=>'<td class="n">'+ils(costRows.reduce((s,k)=>s+ledgerAt(k,m),0))+'</td>').join('')+(pMonths().length>1?'<td class="n">'+ils(costTotal)+'</td>':'')+'</tr></tbody>';
-  const sheetTot = ledgerSum('סהכ עלויות'), metaCsv = metaSpendILS(null), metaLedger = ledgerSum('עלות קמפיין פייסבוק');
+    + catVal.map(([n, v, ks]) => '<tr><td>'+n+(ks.some(fromAds)?' <span class="dim">(Airtable)</span>':'')+'</td>'+pMonths().map(m => '<td class="n">'+ils(ks.reduce((s,k)=>s+costAt(k,m),0))+'</td>').join('')+(pMonths().length>1?'<td class="n">'+ils(v)+'</td>':'')+'</tr>'
+      + (n==='מערכות וכלים' || n==='אנשי מקצוע' ? ks.filter(k=>costSum(k)).map(k => '<tr class="sub"><td>'+k+'</td>'+pMonths().map(m=>'<td class="n">'+ils(costAt(k,m))+'</td>').join('')+(pMonths().length>1?'<td class="n">'+ils(costSum(k))+'</td>':'')+'</tr>').join('') : '')).join('')
+    + '<tr class="tot"><td>סה"כ</td>'+pMonths().map(m=>'<td class="n">'+ils(costRows.reduce((s,k)=>s+costAt(k,m),0))+'</td>').join('')+(pMonths().length>1?'<td class="n">'+ils(costTotal)+'</td>':'')+'</tr></tbody>';
+  const sheetTot = ledgerSum('סהכ עלויות'), metaCsv = metaSpendILS(null), metaLedger = ledgerSum(FB_COST);
+  const metaUsed = costSum(FB_COST), totSheetBasis = noLedger ? null : costTotal - metaUsed + metaLedger;   // אותו סכום, עם מטא כפי שרשום בגיליון
   let chk = '';
-  if (Math.abs(sheetTot - costTotal) > 1) chk += '<p style="margin:0 0 8px"><b>סה"כ העלויות בגיליון גבוה ב-'+ils(sheetTot-costTotal)+'.</b> הנוסחה בשורה "סהכ עלויות" בטאב דוח חודשי כוללת גם את השורה "עלות ליד", שהיא מדד ולא הוצאה. כאן הסכום מחושב בלעדיה.</p>';
+  if (!noLedger && Math.abs(sheetTot - totSheetBasis) > 1) chk += '<p style="margin:0 0 8px"><b>סה"כ העלויות בגיליון גבוה ב-'+ils(sheetTot-totSheetBasis)+'.</b> הנוסחה בשורה "סהכ עלויות" בטאב דוח חודשי כוללת גם את השורה "עלות ליד", שהיא מדד ולא הוצאה. כאן הסכום מחושב בלעדיה.</p>';
   const partM = pMonths().filter(m => monthShare(m) < 1);
-  $('costHint').textContent = partM.length ? 'חישוב יחסי: ' + partM.map(m => monthLabel(m) + ' (' + Math.round(monthShare(m) * 100) + '% מהחודש)').join(', ') + '. ספר ההוצאות רשום לפי חודש, ולכן ההוצאה של חודש שנכנס לתקופה רק בחלקו מחושבת לפי מספר הימים. זה אומדן, לא סכום מדויק. הוצאת מטא בטבלת המודעות מגיעה מנתוני מטא היומיים ומדויקת.' : '';
-  if (metaCsv != null) chk += '<p style="margin:0 0 8px">הוצאת מטא לפי נתוני מטא: <b>'+ils(metaCsv)+'</b> (לפי 1$ = 3 ₪). לפי ספר ההוצאות'+(partM.length?' (חישוב יחסי)':'')+': <b>'+ils(metaLedger)+'</b>. הפער: '+ils(metaCsv-metaLedger)+'. טבלת המודעות משתמשת בדוח מטא. הרווח משתמש בספר ההוצאות.</p>';
+  $('costHint').textContent = partM.length ? 'חישוב יחסי: ' + partM.map(m => monthLabel(m) + ' (' + Math.round(monthShare(m) * 100) + '% מהחודש)').join(', ') + '. ספר ההוצאות רשום לפי חודש, ולכן ההוצאה של חודש שנכנס לתקופה רק בחלקו מחושבת לפי מספר הימים. זה אומדן, לא סכום מדויק. הוצאת מטא מגיעה מנתוני מטא היומיים ב-Airtable, ולכן היא מדויקת גם בחלק מחודש.' : '';
+  if (DATA.meta.byDay) chk += '<p style="margin:0 0 8px">הוצאת מטא נלקחת מנתוני מטא ב-Airtable: <b>'+ils(metaUsed)+'</b> (לפי 1$ = 3 ₪, עד '+DATA.meta.end.split('-').reverse().join('.')+'). בטאב דוח חודשי רשום'+(partM.length?' (חישוב יחסי)':'')+': <b>'+ils(metaLedger)+'</b>.'+(Math.abs(metaUsed-metaLedger)>1?' הפער: '+ils(metaUsed-metaLedger)+'. בדרך כלל זה חודש שעוד לא נרשם בגיליון.':' תואם.')+'</p>';
+  else if (metaCsv != null) chk += '<p style="margin:0 0 8px">הוצאת מטא לפי נתוני מטא: <b>'+ils(metaCsv)+'</b> (לפי 1$ = 3 ₪). לפי ספר ההוצאות'+(partM.length?' (חישוב יחסי)':'')+': <b>'+ils(metaLedger)+'</b>. הפער: '+ils(metaCsv-metaLedger)+'. טבלת המודעות משתמשת בדוח מטא. הרווח משתמש בספר ההוצאות.</p>';
   else chk += '<p style="margin:0 0 8px">בתקופה חלקית הוצאת מטא מגיעה מספר ההוצאות בלבד, כי נתוני המטא הנוכחיים מצטברים ואין בהם פילוח יומי.</p>';
   const ledgerSales = ledgerSum('מכירות');
   chk += '<p style="margin:0">הכנסות לפי טאב רכשו: <b>'+ils(revenue)+'</b>. שורת "מכירות" בדוח החודשי: <b>'+ils(ledgerSales)+'</b>.'+(Math.abs(ledgerSales-revenue)>1?' הפער: '+ils(revenue-ledgerSales)+'. בדרך כלל זה אומר שהדוח החודשי עוד לא עודכן ברכישות האחרונות.':' תואם.')+'</p>';
   $('costCheck').innerHTML = chk;
 
   /* 7. רווח */
-  const plM = months.map(m => { const rev = purchases.filter(p=>p.d.slice(0,7)===m).reduce((s,p)=>s+p.amt,0), cost = costRows.reduce((s,k)=>s+((DATA.ledger[k]||{})[m]||0),0); return {m, rev, cost, profit: rev-cost}; });
+  const plM = months.map(m => { const rev = purchases.filter(p=>p.d.slice(0,7)===m).reduce((s,p)=>s+p.amt,0), cost = costRows.reduce((s,k)=>s+costMonth(k, m),0); return {m, rev, cost, profit: rev-cost}; });
   if (noLedger) $('plChart').innerHTML = '<p class="hint">אין נתוני הוצאות להצגה. ראו את ההתראה בראש הדף.</p>'; else groupChart($('plChart'), plM);
   const metaGross = metaTot.spend != null ? metaTot.rev - metaTot.spend - metaTot.kit : null;
   $('plTable').innerHTML = '<div><span>הכנסות</span><b>'+ils(revenue)+'</b></div>'
@@ -1077,7 +1109,15 @@ async function buildFromSheets(web, org){
     }
   }
   if (!mKeys.length) warnings.push('לא נמצאו עמודות חודשים בטאב דוח חודשי. ההוצאות לא יוצגו.');
-  return { regs: regs2, deep: deep2, partial: partial2, organic: organic2, purchases: purch2, ledger: ledger2, warnings };
+  // אירועים משמעותיים: השורות שמעל שורת החודשים, טקסט לפי חודש
+  const events2 = {};
+  for (const row of L) {
+    if (lab(row) === 'חודשי') break;
+    if (!lab(row)) continue;
+    const vals = {}; mKeys.forEach(m => { const v = tr(row[monthCols[m]]).replace(/\s+/g, ' '); if (v) vals[m] = v; });
+    if (Object.keys(vals).length) events2[lab(row)] = vals;
+  }
+  return { regs: regs2, deep: deep2, partial: partial2, organic: organic2, purchases: purch2, ledger: ledger2, events: events2, warnings };
 }
 function metaWarnings(nd){
   const w = [], m = nd.meta;

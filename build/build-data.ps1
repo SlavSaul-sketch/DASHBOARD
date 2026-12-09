@@ -146,6 +146,14 @@ foreach ($m in ($monthCols.Keys | Sort-Object)) {
   }
 }
 if (-not $ledgerOk) { foreach ($k in $costLabels) { $ledger.Remove($k) } }
+# אירועים משמעותיים: השורות שמעל שורת החודשים (למשל "חגים ואירועים", "אירועי שיווק"), טקסט לפי חודש
+$events = [ordered]@{}
+foreach ($row in $ledgerLines) {
+  if ($row[0] -eq 'חודשי') { break }
+  if (-not $row[0]) { continue }
+  $vals = [ordered]@{}; foreach ($m in ($monthCols.Keys | Sort-Object)) { $v = ("$($row[$monthCols[$m]])" -replace '\s+', ' ').Trim(); if ($v) { $vals[$m] = $v } }
+  if ($vals.Count) { $events[$row[0]] = $vals }
+}
 # ---------- דוח Meta: מ-Airtable (מועדף) או מ-CSV ----------
 $dayCol = $null
 if ($MetaJson) {
@@ -204,7 +212,7 @@ $data = [ordered]@{
   generated = (Get-Date).ToString('yyyy-MM-ddTHH:mm'); from = $From
   meta = [ordered]@{ start = $metaStart; end = $metaEnd; file = $metaFile; source = $metaSource; byDay = [bool]$dayCol; ads = @($ads) }
   regs = @($regs); deep = $deep; partial = $partial; organic = @($organic); purchases = @($purch)
-  ledger = $ledger; warnings = @($warnings)
+  ledger = $ledger; events = $events; warnings = @($warnings)
 }
 $json = $data | ConvertTo-Json -Depth 6 -Compress
 $json = $json -replace '</', '<\/'
