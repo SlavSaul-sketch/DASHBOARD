@@ -110,19 +110,22 @@ section{display:grid;gap:14px;scroll-margin-top:110px}
 .grid2.eq{grid-template-columns:1fr 1fr}
 .mini + .mini{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .mini .mh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:13px;color:var(--ink-2)}
-.mini .mh b{font-size:17px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
-.mini .mh b.neg{color:var(--bad)}
+.mini .mh b{font-size:16px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.mini .mh .neg{color:var(--bad)}
 .mini .mh small{color:var(--ink-3);font-size:11.5px;font-weight:400}
 .mini svg{display:block;width:100%;height:auto;overflow:visible}
 .mini text{font-family:var(--f-ui);font-size:11px;fill:var(--ink-3)}
-.mini text.v{fill:var(--ink);font-size:11.5px;font-weight:500}
+.mini text.v{font-size:11.5px;font-weight:500}
+.mini text.v.m{fill:var(--accent-ink)} .mini text.v.a{fill:var(--ink)}
 .mini text.v.neg{fill:var(--bad)}
-.mini .ln{fill:none;stroke:var(--ink);stroke-width:1.75}
+.mini .ln{fill:none;stroke-width:2}
+.mini .ln.m{stroke:var(--accent);stroke-width:3} .mini .ln.a{stroke:var(--ink)}
 .mini .ln.part{stroke-dasharray:4 4}
 .mini .ref{stroke:var(--bad);stroke-dasharray:3 3;opacity:.7}
-.mini text.refl{fill:var(--bad)}
-.mini circle{fill:var(--surface);stroke:var(--ink);stroke-width:1.75}
+.mini circle{fill:var(--surface);stroke-width:2}
+.mini circle.m{stroke:var(--accent-ink)} .mini circle.a{stroke:var(--ink)}
 .mini circle.neg{stroke:var(--bad);fill:var(--bad)}
+.sw.ln-m{background:var(--accent);height:4px;width:18px;border-radius:2px} .sw.ln-a{background:var(--ink);height:2px;width:18px;border-radius:1px}
 .mini .hit{fill:transparent}
 .grid2 > *{min-width:0}
 
@@ -245,7 +248,7 @@ footer{color:var(--ink-3);font-size:12px;line-height:1.7;border-top:1px solid va
     <section id="overview" aria-label="תמונת מצב">
       <div class="grid2 eq">
         <div class="panel"><h3>מכירות לפי חודש ומקור</h3><div class="chart" id="saleChart"></div></div>
-        <div class="panel"><h3>ROAS, עלות ליד ועלות לקוח במטא</h3><div id="unitCharts"></div><p class="hint" id="unitHint"></p></div>
+        <div class="panel"><h3>ROAS, עלות ליד ועלות לקוח</h3><div id="unitCharts"></div><p class="hint" id="unitHint"></p></div>
       </div>
     </section>
     <div class="funnel" id="funnel" aria-label="המשפך בתקופה"></div>
@@ -801,52 +804,66 @@ function groupChart(el, data){
     + '<div class="legend"><span><i class="sw" style="background:var(--s-meta)"></i>הכנסות</span><span><i class="sw" style="background:var(--s-org)"></i>הוצאות</span><span class="dim">המספר מתחת לחודש: רווח. * חודש חלקי</span></div>';
 }
 
-// ROAS, עלות ליד ועלות לקוח במטא: הוצאה מנתוני מטא היומיים, לידים לפי UTM, רוכשות והכנסות לפי שיוך Last Touch
+// ROAS, עלות ליד ועלות לקוח: מטא בנפרד, והכל ביחד (מטא + גוגל, כל הלידים וכל הרוכשות)
+// מטא: הוצאה מנתוני מטא היומיים, לידים לפי UTM, רוכשות והכנסות לפי שיוך Last Touch
 let unitsW = 0;
 function drawUnits(){
   const el = $('unitCharts'), hint = $('unitHint');
   if (!DATA.meta.byDay) { el.innerHTML = ''; hint.textContent = 'לגרף הזה צריך נתוני מטא יומיים מ-Airtable.'; return; }
   const W = unitsW = Math.max(260, Math.round(el.clientWidth || 300));
   const isMeta = x => G[x.g] && G[x.g].ch === 'meta';
-  const calc = (inSp, inD) => {
-    const sp = ads.filter(a => a.day && META_G.includes(a.g) && inSp(a.day)).reduce((s,a)=>s+a.spend,0) * USD;
-    const leads = regs.filter(r => r.d >= DATA.from && isMeta(r) && inD(r.d)).length;
-    const bb = purchases.filter(p => isMeta(p) && inD(p.d)), rev = bb.reduce((s,p)=>s+p.amt,0);
-    return { sp, leads, n: bb.length, rev, roas: sp ? rev / sp : null, cpl: sp && leads ? sp / leads : null, cpa: sp && bb.length ? sp / bb.length : null };
+  const ratios = o => Object.assign(o, { roas: o.sp ? o.rev / o.sp : null, cpl: o.sp && o.leads ? o.sp / o.leads : null, cpa: o.sp && o.n ? o.sp / o.n : null });
+  // inD: מסנן תאריך; google: הוצאת גוגל לאותו טווח (מספר החודשי בספר ההוצאות)
+  const calc = (inD, google) => {
+    const sp = ads.filter(a => a.day && META_G.includes(a.g) && inD(a.day)).reduce((s,a)=>s+a.spend,0) * USD;
+    const R = regs.filter(r => r.d >= DATA.from && inD(r.d)), O = organicRows.filter(o => inD(o.d)), B = purchases.filter(p => inD(p.d));
+    const mLeads = R.filter(isMeta).length, mB = B.filter(isMeta);
+    const allLeads = mLeads + O.length + R.filter(r => r.g === 'google' || r.g === 'direct').length;
+    return {
+      meta: ratios({ sp, leads: mLeads, n: mB.length, rev: mB.reduce((s,p)=>s+p.amt,0) }),
+      all: ratios({ sp: sp + google, google, leads: allLeads, n: B.length, rev: B.reduce((s,p)=>s+p.amt,0) })
+    };
   };
   const ms = months.filter(m => m >= DATA.meta.start.slice(0,7) && m <= DATA.meta.end.slice(0,7));
-  const byM = ms.map(m => Object.assign({ m }, calc(d => d.slice(0,7) === m, d => d.slice(0,7) === m)));
-  const P = calc(inP, inP);
+  const byM = ms.map(m => Object.assign({ m }, calc(d => d.slice(0,7) === m, ((DATA.ledger['עלות קמפיין גוגל'] || {})[m] || 0))));
+  const P = calc(inP, ledgerSum('עלות קמפיין גוגל'));
   const nowLabel = period === 'all' ? 'מצטבר' : period === 'range' ? 'בטווח שנבחר' : 'ב' + monthLabel(period);
-  const rows = k => byM.map(r => ({ m: r.m, v: r[k], tip: 'הוצאה: '+ils(r.sp)+'<br>לידים: '+fmt(r.leads)+'<br>רוכשות: '+fmt(r.n)+' · הכנסות '+ils(r.rev) }));
-  el.innerHTML = miniLine(W, rows('roas'), { name: 'ROAS', fmt: v => fmt(v,2), now: P.roas, nowLabel, ref: BE, isBad: v => v < BE })
-    + miniLine(W, rows('cpl'), { name: 'עלות ליד (₪)', fmt: v => '<bdi>'+fmt(v,1)+' ₪</bdi>', pfmt: v => fmt(v,1), now: P.cpl, nowLabel })
-    + miniLine(W, rows('cpa'), { name: 'עלות לקוח (₪)', fmt: v => '<bdi>'+fmt(v,0)+' ₪</bdi>', pfmt: v => fmt(v,0), now: P.cpa, nowLabel });
-  hint.textContent = 'מטא בלבד. ROAS: הכנסות מרוכשות שהגיעו ממטא (שיוך Last Touch) חלקי הוצאת הפרסום. עלות ליד: הוצאה חלקי נרשמות עם UTM של מטא. עלות לקוח: הוצאה חלקי רוכשות ממטא. הקו האדום המקווקו: סף הרווחיות, ROAS ' + fmt(BE,1) + '. * חודש חלקי. נתוני מטא עד ' + DATA.meta.end.split('-').reverse().join('.') + '.';
+  const tipOf = (x, g) => 'הוצאת פרסום: '+ils(x.sp)+(g ? ' (גוגל '+ils(x.google)+')' : '')+'<br>לידים: '+fmt(x.leads)+'<br>רוכשות: '+fmt(x.n)+' · הכנסות '+ils(x.rev);
+  const rows = k => byM.map(r => ({ m: r.m, v: r.meta[k], v2: r.all[k], tip: '<u>מטא</u><br>'+tipOf(r.meta)+'<br><u>הכל ביחד</u><br>'+tipOf(r.all, true) }));
+  el.innerHTML = '<div class="legend" style="margin:0 0 8px"><span><i class="sw ln-m"></i>מטא</span><span><i class="sw ln-a"></i>הכל ביחד: מטא + גוגל, כל הלידים וכל הרוכשות</span></div>'
+    + miniLine(W, rows('roas'), { name: 'ROAS', fmt: v => fmt(v,2), now: P.meta.roas, now2: P.all.roas, nowLabel, ref: BE, isBad: v => v < BE })
+    + miniLine(W, rows('cpl'), { name: 'עלות ליד (₪)', fmt: v => '<bdi>'+fmt(v,1)+' ₪</bdi>', pfmt: v => fmt(v,1), now: P.meta.cpl, now2: P.all.cpl, nowLabel })
+    + miniLine(W, rows('cpa'), { name: 'עלות לקוח (₪)', fmt: v => '<bdi>'+fmt(v,0)+' ₪</bdi>', pfmt: v => fmt(v,0), now: P.meta.cpa, now2: P.all.cpa, nowLabel });
+  hint.textContent = 'מטא: הכנסות מרוכשות שהגיעו ממטא (שיוך Last Touch) מול הוצאת מטא, ונרשמות עם UTM של מטא. הכל ביחד: כל ההכנסות, כל הלידים וכל הרוכשות, מול הוצאות הפרסום במטא ובגוגל (גוגל מספר ההוצאות החודשי). עלות לקוח שכוללת את כל הוצאות העסק מופיעה במקטע ההוצאות. הקו האדום המקווקו: סף הרווחיות, ROAS ' + fmt(BE,1) + '. * חודש חלקי. נתוני מטא עד ' + DATA.meta.end.split('-').reverse().join('.') + '.';
 }
 window.addEventListener('resize', () => { const w = Math.round($('unitCharts').clientWidth); if (w && Math.abs(w - unitsW) > 8) drawUnits(); });
 
-// גרף קו קטן למדד אחד לפי חודש. rows: [{m, v, tip}]. החודש הראשון מימין, כמו בגרפי העמודות
+// גרף קו קטן למדד אחד לפי חודש, עם שני קווים: v (מטא) ו-v2 (הכל ביחד). החודש הראשון מימין, כמו בגרפי העמודות
 function miniLine(W, rows, o){
-  const head = '<div class="mh"><span>'+o.name+'</span><b'+(o.isBad && o.now != null && o.isBad(o.now) ? ' class="neg"' : '')+'>'+(o.now == null ? '—' : o.fmt(o.now))+' <small>'+o.nowLabel+'</small></b></div>';
-  const pts = rows.filter(r => r.v != null);
-  if (!pts.length) return '<div class="mini">'+head+'<p class="hint">אין מספיק נתונים.</p></div>';
-  const H = 112, pt = 22, pb = 20, px = 26;
-  const max = niceMax(Math.max(...pts.map(r => r.v), o.ref || 0) * 1.08);
+  const val = v => '<span class="'+(o.isBad && v != null && o.isBad(v) ? 'neg' : '')+'">'+(v == null ? '—' : o.fmt(v))+'</span>';
+  const head = '<div class="mh"><span>'+o.name+'</span><b><small>מטא</small> '+val(o.now)+' <small>· הכל</small> '+val(o.now2)+' <small>'+o.nowLabel+'</small></b></div>';
+  const all = rows.flatMap(r => [r.v, r.v2]).filter(v => v != null);
+  if (!all.length) return '<div class="mini">'+head+'<p class="hint">אין מספיק נתונים.</p></div>';
+  const H = 132, pt = 22, pb = 34, px = 26;
+  const max = niceMax(Math.max(...all, o.ref || 0) * 1.08);
   const n = rows.length, x = i => n === 1 ? W / 2 : W - px - i * (W - 2 * px) / (n - 1), y = v => pt + (1 - v / max) * (H - pt - pb);
-  let s = '<svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" role="img" aria-label="'+o.name+' לפי חודש">';
-  s += '<line class="axis" x1="0" x2="'+W+'" y1="'+(H-pb)+'" y2="'+(H-pb)+'" stroke="var(--line-2)"/>';
+  let s = '<svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" role="img" aria-label="'+o.name+' לפי חודש, מטא והכל ביחד">';
+  s += '<line x1="0" x2="'+W+'" y1="'+(H-pb+12)+'" y2="'+(H-pb+12)+'" stroke="var(--line-2)"/>';
   if (o.ref) s += '<line class="ref" x1="0" x2="'+W+'" y1="'+y(o.ref)+'" y2="'+y(o.ref)+'"/>';
-  for (let i = 1; i < n; i++) { const a = rows[i-1], b = rows[i]; if (a.v == null || b.v == null) continue;
-    s += '<line class="ln'+(b.m === genMonth ? ' part' : '')+'" x1="'+x(i-1)+'" y1="'+y(a.v)+'" x2="'+x(i)+'" y2="'+y(b.v)+'"/>'; }
+  for (const [k, cls] of [['v2', 'a'], ['v', 'm']])
+    for (let i = 1; i < n; i++) { const a = rows[i-1][k], b = rows[i][k]; if (a == null || b == null) continue;
+      s += '<line class="ln '+cls+(rows[i].m === genMonth ? ' part' : '')+'" x1="'+x(i-1)+'" y1="'+y(a)+'" x2="'+x(i)+'" y2="'+y(b)+'"/>'; }
   rows.forEach((r, i) => {
     const dim = inMonthView(r.m) ? '' : ' opacity=".35"';
     s += '<text x="'+x(i)+'" y="'+(H-4)+'" text-anchor="middle"'+dim+'>'+monthLabel(r.m).split(' ')[0]+(r.m === genMonth ? '*' : '')+'</text>';
-    if (r.v == null) return;
-    const neg = o.isBad && o.isBad(r.v) ? ' neg' : '';
-    s += '<g data-tip="'+('<b>'+monthLabel(r.m)+'</b><br>'+o.name+': '+o.fmt(r.v)+'<br>'+r.tip).replace(/"/g,'&quot;')+'"'+dim+'>'
-      + '<circle class="'+neg.trim()+'" cx="'+x(i)+'" cy="'+y(r.v)+'" r="3.5"/>'
-      + '<text class="v'+neg+'" x="'+x(i)+'" y="'+(y(r.v)-8)+'" text-anchor="middle">'+(o.pfmt || o.fmt)(r.v)+'</text>'
+    let g = '';
+    // הערך הגבוה מבין השניים מעל הנקודה, הנמוך מתחתיה, כדי שהתוויות לא יתנגשו
+    const hiKey = r.v2 == null || (r.v != null && r.v >= r.v2) ? 'v' : 'v2';
+    for (const [k, cls] of [['v2', 'a'], ['v', 'm']]) { const v = r[k]; if (v == null) continue;
+      const neg = o.isBad && o.isBad(v) ? ' neg' : '', above = k === hiKey;
+      g += '<circle class="'+cls+neg+'" cx="'+x(i)+'" cy="'+y(v)+'" r="3.5"/>'
+        + '<text class="v '+cls+neg+'" x="'+x(i)+'" y="'+(above ? y(v)-8 : y(v)+16)+'" text-anchor="middle">'+(o.pfmt || o.fmt)(v)+'</text>'; }
+    if (g) s += '<g data-tip="'+('<b>'+monthLabel(r.m)+' · '+o.name+'</b><br>מטא: '+(r.v==null?'—':o.fmt(r.v))+' · הכל: '+(r.v2==null?'—':o.fmt(r.v2))+'<br>'+r.tip).replace(/"/g,'&quot;')+'"'+dim+'>'+g
       + '<rect class="hit" x="'+(x(i)-18)+'" y="0" width="36" height="'+H+'"/></g>';
   });
   return '<div class="mini">'+head+s+'</svg></div>';
