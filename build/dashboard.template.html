@@ -107,6 +107,23 @@ section{display:grid;gap:14px;scroll-margin-top:110px}
 .panel h3{margin:0 0 10px;font-size:14px;font-weight:600}
 .panel .hint{color:var(--ink-3);font-size:12px;margin:8px 0 0}
 .grid2{display:grid;grid-template-columns:1.4fr 1fr;gap:14px}
+.grid2.eq{grid-template-columns:1fr 1fr}
+.mini + .mini{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.mini .mh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:13px;color:var(--ink-2)}
+.mini .mh b{font-size:17px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.mini .mh b.neg{color:var(--bad)}
+.mini .mh small{color:var(--ink-3);font-size:11.5px;font-weight:400}
+.mini svg{display:block;width:100%;height:auto;overflow:visible}
+.mini text{font-family:var(--f-ui);font-size:11px;fill:var(--ink-3)}
+.mini text.v{fill:var(--ink);font-size:11.5px;font-weight:500}
+.mini text.v.neg{fill:var(--bad)}
+.mini .ln{fill:none;stroke:var(--ink);stroke-width:1.75}
+.mini .ln.part{stroke-dasharray:4 4}
+.mini .ref{stroke:var(--bad);stroke-dasharray:3 3;opacity:.7}
+.mini text.refl{fill:var(--bad)}
+.mini circle{fill:var(--surface);stroke:var(--ink);stroke-width:1.75}
+.mini circle.neg{stroke:var(--bad);fill:var(--bad)}
+.mini .hit{fill:transparent}
 .grid2 > *{min-width:0}
 
 /* טבלאות */
@@ -184,7 +201,7 @@ footer{color:var(--ink-3);font-size:12px;line-height:1.7;border-top:1px solid va
   .funnel{grid-template-columns:repeat(3,1fr)}
   .fn:nth-child(4){border-inline-start:0}
   .fn:nth-child(n+4){border-top:1px solid var(--line)}
-  .grid2{grid-template-columns:1fr}
+  .grid2,.grid2.eq{grid-template-columns:1fr}
 }
 @media (max-width:560px){
   .funnel{grid-template-columns:repeat(2,1fr)}
@@ -218,13 +235,19 @@ footer{color:var(--ink-3);font-size:12px;line-height:1.7;border-top:1px solid va
       </div>
     </div>
     <nav class="nav" aria-label="מקטעים">
-      <a href="#leads">לידים</a><a href="#ads">ביצועי מודעות</a><a href="#trend">מגמות</a><a href="#webinar">וובינר</a><a href="#calls">שיחות</a><a href="#sales">רכישות</a><a href="#costs">הוצאות</a><a href="#profit">רווח</a>
+      <a href="#overview">תמונת מצב</a><a href="#leads">לידים</a><a href="#ads">ביצועי מודעות</a><a href="#trend">מגמות</a><a href="#webinar">וובינר</a><a href="#calls">שיחות</a><a href="#sales">רכישות</a><a href="#costs">הוצאות</a><a href="#profit">רווח</a>
     </nav>
   </header>
 
   <main>
     <div class="fresh" id="fresh"></div>
     <div id="alerts"></div>
+    <section id="overview" aria-label="תמונת מצב">
+      <div class="grid2 eq">
+        <div class="panel"><h3>מכירות לפי חודש ומקור</h3><div class="chart" id="saleChart"></div></div>
+        <div class="panel"><h3>ROAS, עלות ליד ועלות לקוח במטא</h3><div id="unitCharts"></div><p class="hint" id="unitHint"></p></div>
+      </div>
+    </section>
     <div class="funnel" id="funnel" aria-label="המשפך בתקופה"></div>
 
     <section id="leads">
@@ -318,7 +341,7 @@ const G = {
   partner:{name:'שיתופי פעולה', ch:'partner'}, unknown:{name:'לא מיוחס', ch:'unknown'}
 };
 const META_G = ['old','newcar','car','yaheli','meta_other'];
-const CH = { meta:{name:'מטא', c:'var(--s-meta)'}, organic:{name:'אורגני', c:'var(--s-org)'}, partner:{name:'שיתופי פעולה', c:'var(--s-partner)'} };
+const CH = { meta:{name:'מטא', c:'var(--s-meta)'}, organic:{name:'אורגני', c:'var(--s-org)'}, partner:{name:'שיתופי פעולה', c:'var(--s-partner)'}, unknown:{name:'לא מיוחס', c:'var(--line-2)'} };
 function groupOfText(...f){
   const s = f.filter(Boolean).join(' ').toLowerCase();
   if (!s.trim()) return null;
@@ -599,6 +622,13 @@ function render(){
     ['רווח', ils(profit), 'מתוך הכנסות '+ils(revenue)]
   ].map((f,i) => '<div class="fn'+(i===5?' money hi':'')+'"><span>'+f[0]+'</span><b>'+f[1]+'</b><em>'+f[2]+'</em></div>').join('');
 
+  /* תמונת מצב: מכירות לפי חודש, ו-ROAS, עלות ליד ועלות לקוח במטא */
+  const SK = ['meta','organic','partner','unknown'];
+  const sM = months.map(m => { const bb = purchases.filter(p => p.d.slice(0,7) === m), o = { m, rev: bb.reduce((s,p)=>s+p.amt,0) };
+    SK.forEach(k => o[k] = bb.filter(p => (G[p.g] ? G[p.g].ch : 'unknown') === k).length); return o; });
+  stackChart($('saleChart'), sM, SK.filter(k => k !== 'unknown' || sM.some(d => d.unknown)), d => '<br>הכנסות: '+ils(d.rev), d => fmt(d.rev/1000, 1)+'K', 'מתחת לחודש: הכנסות באלפי ₪');
+  drawUnits();
+
   /* 1. לידים */
   $('leadKpis').innerHTML = kpi('סה"כ לידים', fmt(leadsTotal), pLabel)
     + kpi('מטא', fmt(leadsMeta.length), pct(leadsMeta.length, leadsTotal)+' מהלידים', CH.meta.c)
@@ -752,15 +782,15 @@ function render(){
 /* ---------- גרפים ---------- */
 function niceMax(v){ if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; }
 function gridLines(max, fmtFn){ return [0.5, 1].map(f => '<div class="gl" style="bottom:'+(f*100)+'%"><span>'+fmtFn(max*f)+'</span></div>').join(''); }
-function stackChart(el, data, keys){
+function stackChart(el, data, keys, tipMore, xSub, subNote){
   const max = niceMax(Math.max(...data.map(d => keys.reduce((s,k)=>s+d[k],0))));
   el.innerHTML = '<div class="bars">'+gridLines(max, v=>fmt(v))+data.map(d => { const tot = keys.reduce((s,k)=>s+d[k],0);
-    const tipTxt = '<b>'+monthLabel(d.m)+'</b><br>'+keys.map(k => CH[k].name+': '+fmt(d[k])).join('<br>')+'<br>סה"כ: '+fmt(tot);
+    const tipTxt = '<b>'+monthLabel(d.m)+'</b><br>'+keys.map(k => CH[k].name+': '+fmt(d[k])).join('<br>')+'<br>סה"כ: '+fmt(tot)+(tipMore ? tipMore(d) : '');
     return '<div class="col" data-tip="'+tipTxt.replace(/"/g,'&quot;')+'" style="'+(!inMonthView(d.m)?'opacity:.35':'')+'">'
       + keys.map(k => d[k] ? '<div class="seg" style="height:calc('+(d[k]/max*100)+'% - 2px);background:'+CH[k].c+'"></div>' : '').join('')
       + '<div class="top" style="bottom:calc('+(tot/max*100)+'% + 4px)">'+fmt(tot)+'</div></div>'; }).join('')+'</div>'
-    + '<div class="xl">'+data.map(d => '<span>'+monthLabel(d.m)+(d.m===genMonth?'*':'')+'</span>').join('')+'</div>'
-    + '<div class="legend">'+keys.map(k => '<span><i class="sw" style="background:'+CH[k].c+'"></i>'+CH[k].name+'</span>').join('')+'<span class="dim">* חודש חלקי</span></div>';
+    + '<div class="xl">'+data.map(d => '<span>'+monthLabel(d.m)+(d.m===genMonth?'*':'')+(xSub ? '<br><b style="color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums">'+xSub(d)+'</b>' : '')+'</span>').join('')+'</div>'
+    + '<div class="legend">'+keys.map(k => '<span><i class="sw" style="background:'+CH[k].c+'"></i>'+CH[k].name+'</span>').join('')+(subNote ? '<span class="dim">'+subNote+'</span>' : '')+'<span class="dim">* חודש חלקי</span></div>';
 }
 function groupChart(el, data){
   const max = niceMax(Math.max(...data.map(d => Math.max(d.rev, d.cost))));
@@ -769,6 +799,57 @@ function groupChart(el, data){
     return '<div class="gcol" data-tip="'+tipTxt.replace(/"/g,'&quot;')+'" style="'+(!inMonthView(d.m)?'opacity:.35':'')+'"><div class="b" style="height:'+(d.rev/max*100)+'%;background:var(--s-meta)"></div><div class="b" style="height:'+(d.cost/max*100)+'%;background:var(--s-org)"></div></div>'; }).join('')+'</div>'
     + '<div class="xl">'+data.map(d => '<span>'+monthLabel(d.m)+(d.m===genMonth?'*':'')+'<br><b style="color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums'+(d.profit<0?';color:var(--bad)':'')+'"><bdi>'+fmt(d.profit)+' ₪</bdi></b></span>').join('')+'</div>'
     + '<div class="legend"><span><i class="sw" style="background:var(--s-meta)"></i>הכנסות</span><span><i class="sw" style="background:var(--s-org)"></i>הוצאות</span><span class="dim">המספר מתחת לחודש: רווח. * חודש חלקי</span></div>';
+}
+
+// ROAS, עלות ליד ועלות לקוח במטא: הוצאה מנתוני מטא היומיים, לידים לפי UTM, רוכשות והכנסות לפי שיוך Last Touch
+let unitsW = 0;
+function drawUnits(){
+  const el = $('unitCharts'), hint = $('unitHint');
+  if (!DATA.meta.byDay) { el.innerHTML = ''; hint.textContent = 'לגרף הזה צריך נתוני מטא יומיים מ-Airtable.'; return; }
+  const W = unitsW = Math.max(260, Math.round(el.clientWidth || 300));
+  const isMeta = x => G[x.g] && G[x.g].ch === 'meta';
+  const calc = (inSp, inD) => {
+    const sp = ads.filter(a => a.day && META_G.includes(a.g) && inSp(a.day)).reduce((s,a)=>s+a.spend,0) * USD;
+    const leads = regs.filter(r => r.d >= DATA.from && isMeta(r) && inD(r.d)).length;
+    const bb = purchases.filter(p => isMeta(p) && inD(p.d)), rev = bb.reduce((s,p)=>s+p.amt,0);
+    return { sp, leads, n: bb.length, rev, roas: sp ? rev / sp : null, cpl: sp && leads ? sp / leads : null, cpa: sp && bb.length ? sp / bb.length : null };
+  };
+  const ms = months.filter(m => m >= DATA.meta.start.slice(0,7) && m <= DATA.meta.end.slice(0,7));
+  const byM = ms.map(m => Object.assign({ m }, calc(d => d.slice(0,7) === m, d => d.slice(0,7) === m)));
+  const P = calc(inP, inP);
+  const nowLabel = period === 'all' ? 'מצטבר' : period === 'range' ? 'בטווח שנבחר' : 'ב' + monthLabel(period);
+  const rows = k => byM.map(r => ({ m: r.m, v: r[k], tip: 'הוצאה: '+ils(r.sp)+'<br>לידים: '+fmt(r.leads)+'<br>רוכשות: '+fmt(r.n)+' · הכנסות '+ils(r.rev) }));
+  el.innerHTML = miniLine(W, rows('roas'), { name: 'ROAS', fmt: v => fmt(v,2), now: P.roas, nowLabel, ref: BE, isBad: v => v < BE })
+    + miniLine(W, rows('cpl'), { name: 'עלות ליד (₪)', fmt: v => '<bdi>'+fmt(v,1)+' ₪</bdi>', pfmt: v => fmt(v,1), now: P.cpl, nowLabel })
+    + miniLine(W, rows('cpa'), { name: 'עלות לקוח (₪)', fmt: v => '<bdi>'+fmt(v,0)+' ₪</bdi>', pfmt: v => fmt(v,0), now: P.cpa, nowLabel });
+  hint.textContent = 'מטא בלבד. ROAS: הכנסות מרוכשות שהגיעו ממטא (שיוך Last Touch) חלקי הוצאת הפרסום. עלות ליד: הוצאה חלקי נרשמות עם UTM של מטא. עלות לקוח: הוצאה חלקי רוכשות ממטא. הקו האדום המקווקו: סף הרווחיות, ROAS ' + fmt(BE,1) + '. * חודש חלקי. נתוני מטא עד ' + DATA.meta.end.split('-').reverse().join('.') + '.';
+}
+window.addEventListener('resize', () => { const w = Math.round($('unitCharts').clientWidth); if (w && Math.abs(w - unitsW) > 8) drawUnits(); });
+
+// גרף קו קטן למדד אחד לפי חודש. rows: [{m, v, tip}]. החודש הראשון מימין, כמו בגרפי העמודות
+function miniLine(W, rows, o){
+  const head = '<div class="mh"><span>'+o.name+'</span><b'+(o.isBad && o.now != null && o.isBad(o.now) ? ' class="neg"' : '')+'>'+(o.now == null ? '—' : o.fmt(o.now))+' <small>'+o.nowLabel+'</small></b></div>';
+  const pts = rows.filter(r => r.v != null);
+  if (!pts.length) return '<div class="mini">'+head+'<p class="hint">אין מספיק נתונים.</p></div>';
+  const H = 112, pt = 22, pb = 20, px = 26;
+  const max = niceMax(Math.max(...pts.map(r => r.v), o.ref || 0) * 1.08);
+  const n = rows.length, x = i => n === 1 ? W / 2 : W - px - i * (W - 2 * px) / (n - 1), y = v => pt + (1 - v / max) * (H - pt - pb);
+  let s = '<svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" role="img" aria-label="'+o.name+' לפי חודש">';
+  s += '<line class="axis" x1="0" x2="'+W+'" y1="'+(H-pb)+'" y2="'+(H-pb)+'" stroke="var(--line-2)"/>';
+  if (o.ref) s += '<line class="ref" x1="0" x2="'+W+'" y1="'+y(o.ref)+'" y2="'+y(o.ref)+'"/>';
+  for (let i = 1; i < n; i++) { const a = rows[i-1], b = rows[i]; if (a.v == null || b.v == null) continue;
+    s += '<line class="ln'+(b.m === genMonth ? ' part' : '')+'" x1="'+x(i-1)+'" y1="'+y(a.v)+'" x2="'+x(i)+'" y2="'+y(b.v)+'"/>'; }
+  rows.forEach((r, i) => {
+    const dim = inMonthView(r.m) ? '' : ' opacity=".35"';
+    s += '<text x="'+x(i)+'" y="'+(H-4)+'" text-anchor="middle"'+dim+'>'+monthLabel(r.m).split(' ')[0]+(r.m === genMonth ? '*' : '')+'</text>';
+    if (r.v == null) return;
+    const neg = o.isBad && o.isBad(r.v) ? ' neg' : '';
+    s += '<g data-tip="'+('<b>'+monthLabel(r.m)+'</b><br>'+o.name+': '+o.fmt(r.v)+'<br>'+r.tip).replace(/"/g,'&quot;')+'"'+dim+'>'
+      + '<circle class="'+neg.trim()+'" cx="'+x(i)+'" cy="'+y(r.v)+'" r="3.5"/>'
+      + '<text class="v'+neg+'" x="'+x(i)+'" y="'+(y(r.v)-8)+'" text-anchor="middle">'+(o.pfmt || o.fmt)(r.v)+'</text>'
+      + '<rect class="hit" x="'+(x(i)-18)+'" y="0" width="36" height="'+H+'"/></g>';
+  });
+  return '<div class="mini">'+head+s+'</svg></div>';
 }
 
 /* ---------- בורר תקופה ---------- */
