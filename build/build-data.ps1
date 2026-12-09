@@ -60,8 +60,16 @@ function Iso($d) { $d.ToString('yyyy-MM-ddTHH:mm') }
 function Called($v) { "$v".Trim() -match '^1(\.0)?$' }
 
 # ---------- נרשמים לוובינר ----------
-$regs = foreach ($r in (LoadCsv (TabFile 'נרשמים'))) {
-  $d = ToDate $r.'תאריך הוספה'; if (-not $d -or $d -lt $attribFrom) { continue }
+# עמודת התאריך: "תאריך הוספה", ואם שמה שונה (בדצמבר 2026 היא נקראה "FF") העמודה הראשונה שיש בה תאריכים
+$regRows = @(LoadCsv (TabFile 'נרשמים'))
+$regDateKey = 'תאריך הוספה'
+if (-not ($regRows.Count -and $regRows[0].PSObject.Properties.Name -contains $regDateKey)) {
+  $sample = @($regRows | Select-Object -Last 50)
+  $regDateKey = $regRows[0].PSObject.Properties.Name | Where-Object { $k = $_; $v = @($sample | Where-Object { $_.$k }); $v.Count -and -not @($v | Where-Object { -not (ToDate $_.$k) }).Count } | Select-Object -First 1
+  if (-not $regDateKey) { $warnings.Add('בטאב נרשמים לא נמצאה עמודת תאריך, ולכן לא נקראו הרשמות לוובינר. כדאי לבדוק את כותרות הטאב.') }
+}
+$regs = foreach ($r in $(if ($regDateKey) { $regRows } else { @() })) {
+  $d = ToDate $r.$regDateKey; if (-not $d -or $d -lt $attribFrom) { continue }
   if (IsTest $r 'שם פרטי', 'מייל', 'utm_source') { continue }
   [ordered]@{ d = Iso $d; kp = PhoneKey $r.'טלפון'; km = MailKey $r.'מייל'
     s = "$($r.utm_source)".Trim(); c = "$($r.utm_content)".Trim(); t = "$($r.utm_term)".Trim(); a = "$($r.utm_ad)".Trim() }

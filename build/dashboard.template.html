@@ -922,11 +922,20 @@ function toRecords(rows){
 const MONTH_NUM = { 'ינואר':1,'פברואר':2,'מרץ':3,'אפריל':4,'מאי':5,'יוני':6,'יולי':7,'אוגוסט':8,'ספט':9,'ספטמבר':9,'אוק':10,'אוקטובר':10,'נוב':11,'נובמבר':11,'דצמ':12,'דצמבר':12 };
 const PARTNER_RX = /HTZONE|הייטקזון|היי טק זון|BUYME|ביימי|באיימי|בסלון|תוכנית עמית|תכנית עמית/i;
 const partnerName = s => /HTZONE|הייטקזון|היי טק זון/i.test(s) ? 'HTZONE' : /BUYME|ביימי|באיימי/i.test(s) ? 'BUYME' : /בסלון/.test(s) ? 'בסלון' : /תוכנית עמית|תכנית עמית/.test(s) ? 'תוכנית עמית' : '';
+const dateKeyOf = (rows, name) => {
+  const sample = rows.slice(-50), keys = [...new Set(sample.flatMap(r => Object.keys(r)))];
+  if (keys.includes(name)) return name;
+  return keys.find(k => sample.filter(r => r[k]).length && sample.filter(r => r[k]).every(r => toIso(r[k]))) || null;
+};
 async function buildFromSheets(web, org){
   const from = DATA.from, fromIso = from + 'T00:00', attribIso = isoAdd(from, -90) + 'T00:00', warnings = [];
   const regs2 = [];
-  for (const r of toRecords(await web('נרשמים'))) {
-    const d = toIso(r['תאריך הוספה']); if (!d || d < attribIso) continue;
+  // עמודת התאריך בטאב נרשמים: "תאריך הוספה", ואם שמה שונה (בדצמבר 2026 היא נקראה "FF") העמודה הראשונה שיש בה תאריכים
+  const regRows = toRecords(await web('נרשמים'));
+  const regDateKey = dateKeyOf(regRows, 'תאריך הוספה');
+  if (!regDateKey) warnings.push('בטאב נרשמים לא נמצאה עמודת תאריך, ולכן לא נקראו הרשמות לוובינר. כדאי לבדוק את כותרות הטאב.');
+  for (const r of regDateKey ? regRows : []) {
+    const d = toIso(r[regDateKey]); if (!d || d < attribIso) continue;
     if (isTest(r, ['שם פרטי','מייל','utm_source'])) continue;
     regs2.push({ d, kp: phoneKey(r['טלפון']), km: mailKey(r['מייל']), s: tr(r.utm_source), c: tr(r.utm_content), t: tr(r.utm_term), a: tr(r.utm_ad) });
   }
